@@ -97,6 +97,18 @@ class MensagensTest extends TestCase
         $this->assertSame('oi', $uma['texto']);
     }
 
+    /** D-0133: nao entregue tem status proprio e continua cobrada; falhou e o devolvido. */
+    public function test_sms_nao_entregue_tem_status_proprio_sem_erro(): void
+    {
+        $radar = $this->radar([new Response(200, [], json_encode(['data' => ['status' => 'nao_entregue', 'erro' => null, 'entregue_em' => null] + self::ACEITA]))]);
+
+        $uma = $radar->mensagens()->obter(self::ACEITA['id']);
+
+        $this->assertSame(Mensagens::STATUS_NAO_ENTREGUE, $uma['status']);
+        $this->assertNull($uma['erro']);
+        $this->assertSame(40, $uma['preco']);
+    }
+
     public function test_resultado_de_consulta_devolve_o_corpo_inteiro(): void
     {
         $r = $this->radar([new Response(200, [], json_encode(['data' => null, 'meta' => ['consulta_id' => 'abc', 'status' => 'em_andamento']]))])

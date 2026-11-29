@@ -13,11 +13,24 @@ use RadarData\Transporte;
  * No SMS o texto sai no alfabeto padrao das operadoras: acento sai antes do envio, e
  * emoji recusa a mensagem (`EntradaInvalida`, codigo `texto_invalido`), sem cobrar.
  *
- * `aceita` quer dizer que saiu para a operadora, nao que chegou no aparelho. O aviso
- * chega pelos webhooks `mensagem.aceita` e `mensagem.falhou`.
+ * `aceita` quer dizer que saiu para a operadora, nao que chegou no aparelho. No SMS a
+ * operadora confirma depois: `entregue` (webhook `mensagem.entregue`, com `entregue_em`) ou
+ * `nao_entregue` (webhook `mensagem.nao_entregue`), que CONTINUA COBRADA porque o envio
+ * aconteceu. `falhou` (webhook `mensagem.falhou`) e sempre o que nao saiu, com o valor
+ * devolvido.
  */
 class Mensagens
 {
+    /** Nao saiu: o valor foi devolvido. */
+    public const STATUS_FALHOU = 'falhou';
+
+    public const STATUS_ACEITA = 'aceita';
+
+    public const STATUS_ENTREGUE = 'entregue';
+
+    /** So no SMS: saiu e foi cobrada, mas a operadora avisou que nao chegou. */
+    public const STATUS_NAO_ENTREGUE = 'nao_entregue';
+
     public const CANAL_SMS = 'sms';
 
     public const CANAL_WHATSAPP = 'whatsapp';
@@ -56,8 +69,8 @@ class Mensagens
      * Erro `envio_incerto` (`ErroDoServidor`, 504): nao confirmamos se saiu, e nao foi
      * cobrado. Reenviar com chave nova pode fazer a pessoa receber duas.
      *
-     * A `mensagem` traz `id`, `canal`, `para` (mascarado), `status`, `erro` e `preco`; no
-     * WhatsApp, Messenger e Instagram tambem `direcao`, `conexao` (o `id` do numero, da
+     * A `mensagem` traz `id`, `canal`, `para` (mascarado), `status` (as constantes `STATUS_*`),
+     * `erro` e `preco`; no SMS tambem `entregue_em`; no WhatsApp, Messenger e Instagram tambem `direcao`, `conexao` (o `id` do numero, da
      * pagina ou do perfil, que e o `$de` da resposta), `entregue_em` e `lida_em`.
      *
      * @return array{mensagem: array<string, mixed>, meta: array{saldo?: int, preco?: int, sandbox?: bool}}
