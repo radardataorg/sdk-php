@@ -287,6 +287,8 @@ $uma = $radar->mensagens()->obter($id);        // com o texto, por 30 dias
 
 ### WhatsApp
 
+> Criar, editar e excluir modelos e subir o arquivo do cabeçalho pedem um token com o escopo `modelos` (separado de `mensagens`, que só lê os modelos). Da mensagem recebida, só paga o que a pessoa escreveu ou escolheu (reação e aviso do WhatsApp não), no máximo 50 por pessoa a cada 24 horas.
+
 O mesmo método, com o canal `whatsapp`. O número da empresa é conectado no painel,
 pelo cadastro da própria Meta, e o envio sai pelo principal ou pelo que você indicar.
 O perfil do número (foto, descrição, endereço, site e o pedido de troca do nome de
