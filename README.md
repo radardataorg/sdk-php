@@ -289,26 +289,115 @@ $uma = $radar->mensagens()->obter($id);        // com o texto, por 30 dias
 
 O mesmo método, com o canal `whatsapp`. O número da empresa é conectado no painel,
 pelo cadastro da própria Meta, e o envio sai pelo principal ou pelo que você indicar.
+O perfil do número (foto, descrição, endereço, site e o pedido de troca do nome de
+exibição) também se acerta no painel.
+
+**Cobrança**: R$ 0,03 por mensagem enviada ou recebida, debitado do saldo (`preco` na
+mensagem e em `meta.preco`, também no texto livre). A tarifa da Meta, quando há, vai
+direto na conta de WhatsApp do cliente, como antes.
+
+**Janela de atendimento**: 24 horas a partir da **última** mensagem da pessoa, renovada
+a cada mensagem dela. Dentro da janela vale texto livre; fora dela, só modelo aprovado.
+A mensagem traz `janela` (`['aberta_por' => 'cliente', 'inicio' => ..., 'fim' => ...]`,
+ou `null` quando um modelo saiu fora da janela) e `modelo_categoria` (`marketing`,
+`utilidade` ou `autenticacao`, ou `null` no texto livre).
 
 ```php
-// Responder dentro de 24 horas da última mensagem da pessoa: texto livre, sem cobrança.
+// Dentro da janela: texto livre.
 $radar->mensagens()->enviar('+5511999999999', 'Seu pedido saiu para entrega.', canal: 'whatsapp');
 
-// Fora da janela, só modelo aprovado na Meta. É o que é cobrado.
+// Fora da janela, só modelo aprovado na Meta.
 $radar->mensagens()->enviar('+5511999999999', null, 'pedido-48213-aviso', 'whatsapp',
     modelo: ['nome' => 'pedido_enviado', 'idioma' => 'pt_BR', 'parametros' => ['Maria', '48213']],
 );
-
-$modelos = $radar->mensagens()->modelos();   // os do número principal
 ```
 
 - Texto livre até 4096 caracteres, com emoji e acento.
 - Fora da janela sem modelo: `EntradaInvalida` com `codigo` = `fora_da_janela`.
 - Sem número conectado: `Conflito` com `canal_nao_conectado`.
-- A Meta cobra a conversa direto na conta de WhatsApp do cliente.
 - Eventos: `mensagem.recebida` (com `texto`, `de` e `nome` de quem escreveu, para
-  você responder), `mensagem.entregue`, `mensagem.lida` e `mensagem.falhou`. O
-  conteúdo some da Radar Data em 30 dias.
+  você responder, e o `preco` cobrado), `mensagem.entregue`, `mensagem.lida`,
+  `mensagem.falhou` e `modelo.status`. O conteúdo some da Radar Data em 30 dias.
+
+#### Modelos
+
+Os modelos se criam por aqui (ou pelo painel) e vão para a análise da Meta. Crie com
+token de **produção**: com o de sandbox, a escrita volta `EntradaInvalida` com
+`somente_producao`, porque o modelo iria para a Meta de verdade.
+
+```php
+use RadarData\Recursos\Mensagens;
+
+// 1. Imagem do cabeçalho: JPEG ou PNG até 5 MB, MP4 ou PDF até 10 MB.
+$arquivo = $radar->mensagens()->subirArquivoDeModelo(storage_path('caixa.jpg'));
+
+// 2. O modelo, com variável no corpo e botão de link com o final variável.
+$modelo = $radar->mensagens()->criarModelo([
+    'nome' => 'pedido_enviado',
+    'idioma' => 'pt_BR',
+    'categoria' => Mensagens::CATEGORIA_UTILIDADE,
+    'cabecalho' => ['tipo' => 'imagem', 'arquivo_id' => $arquivo['arquivo_id']],
+    'corpo' => ['texto' => 'Oi {{1}}, o seu pedido {{2}} saiu para entrega.', 'exemplos' => ['Maria', '48213']],
+    'rodape' => ['texto' => 'Loja Exemplo'],
+    'botoes' => [['tipo' => 'url', 'texto' => 'Rastrear', 'url' => 'https://loja.exemplo/rastreio/{{1}}', 'exemplo' => '48213']],
+]);
+// $modelo['status'] === 'pendente': está na análise da Meta.
+```
+
+O resultado da análise chega no webhook `modelo.status`:
+
+```php
+$evento = Assinatura::exigir($request->getContent(), $request->header('X-RadarData-Signature'), config('radardata.webhook_secret'));
+
+if (($evento['event'] ?? null) === 'modelo.status') {
+    $m = $evento['modelo'];   // id, nome, idioma, status, motivo_rejeicao
+    if ($m['status'] === Mensagens::MODELO_REJEITADO) {
+        Log::warning("Modelo {$m['nome']} ({$m['idioma']}) rejeitado: {$m['motivo_rejeicao']}");
+    }
+}
+```
+
+Aprovado, o modelo sai com o cabeçalho de imagem e o valor do botão:
+
+```php
+$radar->mensagens()->enviar('+5511999999999', null, 'pedido-48213-aviso', 'whatsapp', modelo: [
+    'nome' => 'pedido_enviado',
+    'parametros' => ['Maria', '48213'],
+    'cabecalho' => ['link' => 'https://loja.exemplo/fotos/48213.jpg', 'tipo' => 'imagem'],
+    'botoes' => [['indice' => 0, 'valor' => '48213']],   // o {{1}} do link do botão 0
+]);
+```
+
+- `modelos($de)` lista, `modelo($id)` mostra, `editarModelo($id, $conteudo)` troca o
+  conteúdo e `excluirModelo($id)` exclui só aquele idioma. Todos aceitam o `$de` do número.
+- **Status** em português (`Mensagens::STATUS_DE_MODELO`): `aprovado`, `pendente`,
+  `rejeitado`, `pausado`, `desativado`, `em_recurso`, `excluindo`, `excluido`,
+  `arquivado`, `desarquivado`, `limite_excedido`, `bloqueado` e `sinalizado`. Só
+  `aprovado` pode ser enviado.
+- **Motivo da rejeição** (`Mensagens::MOTIVOS_DE_REJEICAO`): `conteudo_abusivo`,
+  `categoria_incorreta`, `formato_invalido`, `promocional`, `golpe`,
+  `conteudo_divergente` ou `categoria_indisponivel`.
+- **Categoria** `autenticacao` tem texto fixo da Meta: mande só
+  `'autenticacao' => ['recomendacao_seguranca' => true, 'expira_minutos' => 10]`, sem
+  cabeçalho, corpo, rodapé nem botões.
+- **Editar**: só modelo aprovado, rejeitado ou pausado (senão `Conflito` com
+  `modelo_nao_editavel`); nome e idioma não mudam, e o editado volta para a análise. A
+  Meta deixa editar o aprovado uma vez por dia e dez vezes por mês. O cabeçalho de mídia
+  volta sem `arquivo_id`: para editar, suba o arquivo de novo.
+- **Validação antes da Meta**: campo errado volta `EntradaInvalida` com
+  `modelo_invalido`, e o motivo de cada campo em `$e->corpo['error']['campos']`
+  (`['corpo.texto' => '...', 'botoes.0.url' => '...']`). Cabeçalho de texto até 60
+  caracteres e uma variável, corpo até 1024 (sem começar nem terminar com variável),
+  rodapé até 60 sem variável, até 10 botões (2 de link, 1 de telefone, 1 de copiar
+  código) com texto até 25.
+- A Meta recusando o pedido volta `EntradaInvalida` com `meta_recusou`, e o texto dela,
+  quando vem, em `$e->corpo['error']['detalhe']`. Modelo que não existe no número:
+  `NaoEncontrado` com `modelo_nao_encontrado`. Arquivo fora do aceito:
+  `EntradaInvalida` com `arquivo_invalido`.
+- No envio, `cabecalho` é `['texto' => ...]` (a variável do cabeçalho de texto) ou
+  `['link' => ..., 'tipo' => ...]` (a mídia, https; sem `tipo`, deduzido pela extensão),
+  e `botoes` são `['indice' => ..., 'valor' => ..., 'tipo' => ...]` (`url` por padrão, ou
+  `copiar_codigo`). Errado volta `modelo_invalido`.
 
 ### Messenger e Instagram
 

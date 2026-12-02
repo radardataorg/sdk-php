@@ -15,6 +15,7 @@ use RadarData\Erros\Conflito;
 use RadarData\Erros\EntradaInvalida;
 use RadarData\Erros\ErroDoServidor;
 use RadarData\Erros\FalhaDeRede;
+use RadarData\Erros\NaoEncontrado;
 use RadarData\Erros\SaldoInsuficiente;
 use RadarData\RadarData;
 use RadarData\Recursos\Mensagens;
@@ -213,7 +214,7 @@ class MensagensTest extends TestCase
     {
         $radar = $this->radar([
             new Response(201, [], json_encode(['data' => self::ACEITA, 'meta' => ['preco' => 30]])),
-            new Response(200, [], json_encode(['data' => [['nome' => 'pedido_enviado', 'parametros' => 2]]])),
+            new Response(200, [], json_encode(['data' => [['nome' => 'pedido_enviado', 'status' => 'aprovado', 'parametros' => 2]]])),
         ]);
 
         $radar->mensagens()->enviar('+5519984250269', null, 'pedido-1', 'whatsapp', str_repeat('n', 24), ['nome' => 'pedido_enviado', 'parametros' => ['Maria', '48213']]);
@@ -222,6 +223,7 @@ class MensagensTest extends TestCase
         $this->assertSame(['canal' => 'whatsapp', 'para' => '+5519984250269', 'modelo' => ['nome' => 'pedido_enviado', 'parametros' => ['Maria', '48213'], 'idioma' => 'pt_BR'], 'de' => str_repeat('n', 24)], json_decode((string) $this->enviados[0]['request']->getBody(), true));
         $this->assertSame('de='.str_repeat('n', 24), $this->enviados[1]['request']->getUri()->getQuery());
         $this->assertSame('pedido_enviado', $modelos[0]['nome']);
+        $this->assertSame(Mensagens::MODELO_APROVADO, $modelos[0]['status']);
     }
 
     public function test_messenger_responde_a_recebida_com_de_e_conexao(): void
@@ -255,5 +257,130 @@ class MensagensTest extends TestCase
             $this->assertSame('mensalidade_em_aberto', $e->codigo);
         }
         $this->assertCount(1, $this->enviados);
+    }
+
+    private const MODELO = [
+        'id' => 'aaaaaaaaaaaaaaaaaaaaaaaa', 'nome' => 'pedido_enviado', 'idioma' => 'pt_BR', 'categoria' => 'utilidade',
+        'status' => 'pendente', 'motivo_rejeicao' => null, 'qualidade' => null, 'cabecalho' => null,
+        'corpo' => ['texto' => 'Oi {{1}}, seu pedido saiu.', 'exemplos' => ['Maria']], 'rodape' => null,
+        'botoes' => [], 'autenticacao' => null, 'parametros' => 1, 'texto' => 'Oi {{1}}, seu pedido saiu.',
+    ];
+
+    public function test_whatsapp_modelo_com_cabecalho_de_imagem_e_botao_de_url(): void
+    {
+        $r = $this->radar([new Response(201, [], json_encode(['data' => self::ACEITA + ['janela' => null, 'modelo_categoria' => 'utilidade'], 'meta' => ['preco' => 3]]))])
+            ->mensagens()->enviar('+5511999999999', null, 'pedido-1', 'whatsapp', modelo: [
+                'nome' => 'pedido_enviado',
+                'parametros' => ['Maria'],
+                'cabecalho' => ['link' => 'https://loja.exemplo/caixa.jpg', 'tipo' => 'imagem'],
+                'botoes' => [['indice' => 0, 'valor' => '48213']],
+            ]);
+
+        $corpo = json_decode((string) $this->enviados[0]['request']->getBody(), true);
+        $this->assertSame(['link' => 'https://loja.exemplo/caixa.jpg', 'tipo' => 'imagem'], $corpo['modelo']['cabecalho']);
+        $this->assertSame([['indice' => 0, 'valor' => '48213']], $corpo['modelo']['botoes']);
+        $this->assertSame('pt_BR', $corpo['modelo']['idioma']);
+        $this->assertNull($r['mensagem']['janela']);
+        $this->assertSame('utilidade', $r['mensagem']['modelo_categoria']);
+    }
+
+    public function test_cria_modelo_com_idioma_padrao_e_numero_sem_chave(): void
+    {
+        $de = str_repeat('n', 24);
+        $m = $this->radar([new Response(201, [], json_encode(['data' => self::MODELO]))])
+            ->mensagens()->criarModelo([
+                'nome' => 'pedido_enviado',
+                'categoria' => Mensagens::CATEGORIA_UTILIDADE,
+                'corpo' => ['texto' => 'Oi {{1}}, seu pedido saiu.', 'exemplos' => ['Maria']],
+                'botoes' => [['tipo' => 'url', 'texto' => 'Rastrear', 'url' => 'https://loja.exemplo/r/{{1}}', 'exemplo' => '48213']],
+            ], $de);
+
+        $req = $this->enviados[0]['request'];
+        $this->assertSame('POST', $req->getMethod());
+        $this->assertSame('/api/v2/mensagens/modelos', $req->getUri()->getPath());
+        $this->assertSame('', $req->getHeaderLine('Idempotency-Key'));
+        $corpo = json_decode((string) $req->getBody(), true);
+        $this->assertSame('pt_BR', $corpo['idioma']);
+        $this->assertSame($de, $corpo['de']);
+        $this->assertSame('utilidade', $corpo['categoria']);
+        $this->assertSame(Mensagens::MODELO_PENDENTE, $m['status']);
+    }
+
+    public function test_modelo_invalido_traz_os_campos_e_nao_repete(): void
+    {
+        $campos = ['corpo.texto' => 'O texto nao pode comecar nem terminar com uma variavel.'];
+        $radar = $this->radar([new Response(422, [], json_encode(['error' => ['code' => 'modelo_invalido', 'message' => 'x', 'campos' => $campos]]))]);
+
+        try {
+            $radar->mensagens()->criarModelo(['nome' => 'x', 'categoria' => 'marketing', 'corpo' => ['texto' => '{{1}}']]);
+            $this->fail('deveria lancar');
+        } catch (EntradaInvalida $e) {
+            $this->assertSame('modelo_invalido', $e->codigo);
+            $this->assertSame($campos, $e->corpo['error']['campos']);
+        }
+        $this->assertCount(1, $this->enviados);
+    }
+
+    public function test_mostra_edita_e_exclui_pelo_id(): void
+    {
+        $id = self::MODELO['id'];
+        $de = str_repeat('n', 24);
+        $radar = $this->radar([
+            new Response(200, [], json_encode(['data' => self::MODELO])),
+            new Response(200, [], json_encode(['data' => self::MODELO])),
+            new Response(200, [], json_encode(['data' => ['id' => $id, 'nome' => 'pedido_enviado', 'idioma' => 'pt_BR', 'status' => 'excluido']])),
+        ]);
+
+        $radar->mensagens()->modelo($id, $de);
+        $radar->mensagens()->editarModelo($id, ['corpo' => ['texto' => 'Ola {{1}}, seu pedido saiu.', 'exemplos' => ['Maria']]], $de);
+        $excluido = $radar->mensagens()->excluirModelo($id);
+
+        $this->assertSame('GET', $this->enviados[0]['request']->getMethod());
+        $this->assertSame('/api/v2/mensagens/modelos/'.$id, $this->enviados[0]['request']->getUri()->getPath());
+        $this->assertSame('de='.$de, $this->enviados[0]['request']->getUri()->getQuery());
+        $this->assertSame('PUT', $this->enviados[1]['request']->getMethod());
+        $this->assertSame(['corpo' => ['texto' => 'Ola {{1}}, seu pedido saiu.', 'exemplos' => ['Maria']], 'de' => $de], json_decode((string) $this->enviados[1]['request']->getBody(), true));
+        $this->assertSame('DELETE', $this->enviados[2]['request']->getMethod());
+        $this->assertSame('', $this->enviados[2]['request']->getUri()->getQuery());
+        $this->assertSame('excluido', $excluido['status']);
+    }
+
+    public function test_modelo_nao_editavel_e_nao_encontrado(): void
+    {
+        $radar = $this->radar([
+            new Response(409, [], json_encode(['error' => ['code' => 'modelo_nao_editavel', 'message' => 'x']])),
+            new Response(404, [], json_encode(['error' => ['code' => 'modelo_nao_encontrado', 'message' => 'x']])),
+        ]);
+
+        try {
+            $radar->mensagens()->editarModelo(self::MODELO['id'], ['categoria' => 'marketing']);
+            $this->fail('deveria lancar');
+        } catch (Conflito $e) {
+            $this->assertSame('modelo_nao_editavel', $e->codigo);
+        }
+        try {
+            $radar->mensagens()->modelo(self::MODELO['id']);
+            $this->fail('deveria lancar');
+        } catch (NaoEncontrado $e) {
+            $this->assertSame('modelo_nao_encontrado', $e->codigo);
+        }
+    }
+
+    public function test_sobe_arquivo_do_cabecalho_por_multipart(): void
+    {
+        $de = str_repeat('n', 24);
+        $arquivo = fopen('php://memory', 'r+');
+        fwrite($arquivo, "\xff\xd8\xff");
+        rewind($arquivo);
+
+        $r = $this->radar([new Response(201, [], json_encode(['data' => ['arquivo_id' => '4::aGFuZGxl', 'tipo' => 'imagem']]))])
+            ->mensagens()->subirArquivoDeModelo($arquivo, 'caixa.jpg', $de);
+
+        $req = $this->enviados[0]['request'];
+        $this->assertSame('/api/v2/mensagens/modelos/arquivo', $req->getUri()->getPath());
+        $this->assertSame('de='.$de, $req->getUri()->getQuery());
+        $this->assertStringStartsWith('multipart/form-data; boundary=', $req->getHeaderLine('Content-Type'));
+        $this->assertStringContainsString('filename="caixa.jpg"', (string) $req->getBody());
+        $this->assertSame(['arquivo_id' => '4::aGFuZGxl', 'tipo' => 'imagem'], $r);
     }
 }

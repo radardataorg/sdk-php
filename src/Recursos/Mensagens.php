@@ -7,8 +7,10 @@ use RadarData\Transporte;
 /**
  * Mensagens: SMS, WhatsApp, Messenger e Instagram no mesmo metodo, mudando so o `canal`.
  * Escopo `mensagens`, que NAO vem ligado por padrao no token. O SMS GASTA SALDO por
- * mensagem aceita; o que falha volta para o saldo. Messenger e Instagram nao cobram por
- * mensagem: cada pagina ou perfil conectado paga uma mensalidade.
+ * mensagem aceita; o que falha volta para o saldo. O WhatsApp cobra R$ 0,03 por mensagem
+ * enviada ou recebida, e a tarifa da Meta vai direto na conta de WhatsApp do cliente.
+ * Messenger e Instagram nao cobram por mensagem: cada pagina ou perfil conectado paga uma
+ * mensalidade.
  *
  * No SMS o texto sai no alfabeto padrao das operadoras: acento sai antes do envio, e
  * emoji recusa a mensagem (`EntradaInvalida`, codigo `texto_invalido`), sem cobrar.
@@ -42,6 +44,31 @@ class Mensagens
     /** Messenger e Instagram: resposta de uma pessoa da equipe, ate 7 dias depois da ultima mensagem. */
     public const ETIQUETA_ATENDIMENTO_HUMANO = 'atendimento_humano';
 
+    /** Categoria do modelo de WhatsApp, que define o preco da Meta. */
+    public const CATEGORIA_MARKETING = 'marketing';
+
+    public const CATEGORIA_UTILIDADE = 'utilidade';
+
+    public const CATEGORIA_AUTENTICACAO = 'autenticacao';
+
+    /** Situacao do modelo na analise da Meta. So `aprovado` pode ser enviado. */
+    public const STATUS_DE_MODELO = [
+        'aprovado', 'pendente', 'rejeitado', 'pausado', 'desativado', 'em_recurso', 'excluindo',
+        'excluido', 'arquivado', 'desarquivado', 'limite_excedido', 'bloqueado', 'sinalizado',
+    ];
+
+    public const MODELO_APROVADO = 'aprovado';
+
+    public const MODELO_PENDENTE = 'pendente';
+
+    public const MODELO_REJEITADO = 'rejeitado';
+
+    /** Por que a Meta rejeitou o modelo (`motivo_rejeicao`). */
+    public const MOTIVOS_DE_REJEICAO = [
+        'conteudo_abusivo', 'categoria_incorreta', 'formato_invalido', 'promocional', 'golpe',
+        'conteudo_divergente', 'categoria_indisponivel',
+    ];
+
     public function __construct(private readonly Transporte $t) {}
 
     /**
@@ -55,9 +82,13 @@ class Mensagens
      * sua ligada ao pedido (`pedido-48213-codigo`), de 1 a 80 caracteres.
      *
      * WhatsApp (`$canal = 'whatsapp'`): `$de` e o `id` do numero conectado por onde sai (sem
-     * ele, o principal). Texto livre so ate 24 horas depois da ultima mensagem da pessoa, e
-     * sem cobranca; fora disso, `$modelo` = `['nome' => ..., 'idioma' => 'pt_BR', 'parametros'
-     * => [...]]`, aprovado na Meta, que e o que e cobrado.
+     * ele, o principal). Texto livre so dentro da janela de atendimento, 24 horas depois da
+     * ultima mensagem da pessoa; fora dela, `$modelo` = `['nome' => ..., 'idioma' => 'pt_BR',
+     * 'parametros' => [...]]`, aprovado na Meta. O modelo aceita ainda `cabecalho`
+     * (`['texto' => ...]` ou `['link' => 'https://...', 'tipo' => 'imagem'|'video'|'documento']`,
+     * o tipo deduzido pela extensao quando nao vem) e `botoes` (`[['indice' => 0, 'valor' =>
+     * ..., 'tipo' => 'url'|'copiar_codigo']]`, `url` por padrao). Errado: `modelo_invalido`.
+     * Cada mensagem, enviada ou recebida, custa R$ 0,03.
      *
      * Messenger e Instagram (`$canal = 'messenger'` ou `'instagram'`): `$para` e o id da
      * pessoa, o `de` da mensagem recebida, e `$de` e a pagina ou o perfil por onde sai, o
@@ -71,7 +102,9 @@ class Mensagens
      *
      * A `mensagem` traz `id`, `canal`, `para` (mascarado), `status` (as constantes `STATUS_*`),
      * `erro` e `preco`; no SMS tambem `entregue_em`; no WhatsApp, Messenger e Instagram tambem `direcao`, `conexao` (o `id` do numero, da
-     * pagina ou do perfil, que e o `$de` da resposta), `entregue_em` e `lida_em`.
+     * pagina ou do perfil, que e o `$de` da resposta), `entregue_em` e `lida_em`. No WhatsApp,
+     * ainda `janela` (`['aberta_por' => 'cliente', 'inicio' => ..., 'fim' => ...]`, ou `null`
+     * para modelo mandado fora da janela) e `modelo_categoria` (`null` no texto livre).
      *
      * @return array{mensagem: array<string, mixed>, meta: array{saldo?: int, preco?: int, sandbox?: bool}}
      */
@@ -102,14 +135,120 @@ class Mensagens
     }
 
     /**
-     * Os modelos de WhatsApp de um numero conectado (o principal, sem `$de`): `nome`, `idioma`,
-     * `status`, `categoria`, `texto` e quantos `parametros`. Criar e aprovar e na Meta.
+     * Os modelos de WhatsApp de um numero conectado (o principal, sem `$de`): `id`, `nome`,
+     * `idioma`, `categoria`, `status` em portugues (`aprovado`, `pendente`, `rejeitado`...),
+     * `motivo_rejeicao`, `qualidade`, `cabecalho`, `corpo`, `rodape`, `botoes`,
+     * `autenticacao`, quantos `parametros` e o `texto` do corpo.
      *
      * @return array<int, array<string, mixed>>
      */
     public function modelos(?string $de = null): array
     {
-        return $this->t->pedir('GET', 'mensagens/modelos', null, $de !== null && $de !== '' ? ['de' => $de] : []);
+        return $this->t->pedir('GET', 'mensagens/modelos', null, self::query($de));
+    }
+
+    /**
+     * Um modelo pelo `id`. `NaoEncontrado` com `modelo_nao_encontrado` quando nao existe no numero.
+     *
+     * @return array<string, mixed>
+     */
+    public function modelo(string $id, ?string $de = null): array
+    {
+        return $this->t->pedir('GET', 'mensagens/modelos/'.rawurlencode($id), null, self::query($de));
+    }
+
+    /**
+     * Cria um modelo e manda para a analise da Meta: volta com `status` = `pendente`, e o
+     * resultado chega no webhook `modelo.status`.
+     *
+     * `$modelo`: `nome` (minusculas, numeros e `_`), `idioma` (`pt_BR` por padrao),
+     * `categoria` (`CATEGORIA_*`), `cabecalho` (`['tipo' => 'texto', 'texto' => ..., 'exemplo'
+     * => [...]]` ou `['tipo' => 'imagem'|'video'|'documento', 'arquivo_id' => ...]`), `corpo`
+     * (`['texto' => ..., 'exemplos' => [...]]`, obrigatorio fora de autenticacao), `rodape`
+     * (`['texto' => ...]`), `botoes` (`resposta_rapida`, `url`, `telefone`, `copiar_codigo`)
+     * e, so na categoria `autenticacao`, `autenticacao` (`['recomendacao_seguranca' => true,
+     * 'expira_minutos' => 10]`).
+     *
+     * Campo errado volta `EntradaInvalida` com `modelo_invalido` e o motivo de cada campo em
+     * `$e->corpo['error']['campos']`, sem chamar a Meta; a Meta recusando volta `meta_recusou`.
+     * So com token de producao (`somente_producao`). Nao repete sozinho: criar nao tem
+     * idempotencia.
+     *
+     * @param  array<string, mixed>  $modelo
+     * @return array<string, mixed>
+     */
+    public function criarModelo(array $modelo, ?string $de = null): array
+    {
+        $corpo = $modelo + ['idioma' => 'pt_BR'];
+        if ($de !== null && $de !== '') {
+            $corpo['de'] = $de;
+        }
+
+        return $this->t->pedir('POST', 'mensagens/modelos', $corpo);
+    }
+
+    /**
+     * Troca o conteudo do modelo (os mesmos campos de `criarModelo`); nome e idioma nao mudam
+     * e, sem `categoria`, fica a atual. So aprovado, rejeitado ou pausado (`Conflito` com
+     * `modelo_nao_editavel`), e o aprovado so uma vez por dia e dez por mes, regra da Meta.
+     * Volta para a analise (`pendente`).
+     *
+     * @param  array<string, mixed>  $conteudo
+     * @return array<string, mixed>
+     */
+    public function editarModelo(string $id, array $conteudo, ?string $de = null): array
+    {
+        if ($de !== null && $de !== '') {
+            $conteudo['de'] = $de;
+        }
+
+        return $this->t->pedir('PUT', 'mensagens/modelos/'.rawurlencode($id), $conteudo);
+    }
+
+    /**
+     * Exclui o modelo so naquele idioma.
+     *
+     * @return array{id: string, nome: string, idioma: ?string, status: string}
+     */
+    public function excluirModelo(string $id, ?string $de = null): array
+    {
+        return $this->t->pedir('DELETE', 'mensagens/modelos/'.rawurlencode($id), null, self::query($de));
+    }
+
+    /**
+     * Sobe o arquivo de exemplo do cabecalho de midia: JPEG ou PNG ate 5 MB, MP4 ou PDF ate
+     * 10 MB. O `arquivo_id` vai em `cabecalho.arquivo_id`. Fora disso, `EntradaInvalida` com
+     * `arquivo_invalido`.
+     *
+     * @param  string|resource  $arquivo  caminho do arquivo ou um recurso ja aberto
+     * @return array{arquivo_id: string, tipo: string}
+     */
+    public function subirArquivoDeModelo(mixed $arquivo, ?string $nomeArquivo = null, ?string $de = null): array
+    {
+        if (is_string($arquivo)) {
+            $nomeArquivo ??= basename($arquivo);
+            $conteudo = @fopen($arquivo, 'r');
+            if ($conteudo === false) {
+                throw new \InvalidArgumentException("Não foi possível abrir o arquivo {$arquivo}.");
+            }
+        } elseif (is_resource($arquivo)) {
+            $conteudo = $arquivo;
+        } else {
+            throw new \InvalidArgumentException('Passe o caminho do arquivo ou um recurso aberto.');
+        }
+
+        return $this->t->pedir(
+            'POST',
+            'mensagens/modelos/arquivo',
+            query: self::query($de),
+            multipart: [['name' => 'arquivo', 'contents' => $conteudo, 'filename' => $nomeArquivo ?? 'arquivo']],
+        );
+    }
+
+    /** @return array<string, string> */
+    private static function query(?string $de): array
+    {
+        return $de !== null && $de !== '' ? ['de' => $de] : [];
     }
 
     /**
