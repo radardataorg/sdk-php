@@ -25,8 +25,9 @@ echo $saldo->disponivelCentavos;   // 100000
 ```
 
 O token é o **token de API**, criado no painel, e não o da sua sessão do
-painel. Ele carrega escopos (`consultas`, `verify`, `analises`, `leitura`,
-`webhooks`): uma chamada fora do escopo volta `SemEscopo`.
+painel. Ele carrega escopos: `consultas`, `verify`, `analises` e `leitura` vêm
+ligados por padrão; `webhooks`, `fluxos`, `mensagens`, `modelos` e `certificados`
+são marcados à parte. Uma chamada fora do escopo volta `SemEscopo`.
 
 ## Laravel
 
