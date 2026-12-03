@@ -96,7 +96,7 @@ class RadarData
         return new Operacoes($this->transporte);
     }
 
-    /** SMS, e depois os outros canais no mesmo metodo. Escopo `mensagens`. */
+    /** SMS e WhatsApp no mesmo metodo (`canal`), com os modelos do WhatsApp. Escopo `mensagens`; escrever modelo pede `modelos`. */
     public function mensagens(): Mensagens
     {
         return new Mensagens($this->transporte);
