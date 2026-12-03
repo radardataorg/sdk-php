@@ -83,6 +83,28 @@ class ContratoTest extends TestCase
         $this->assertArrayHasKey('conexao', $r['mensagem']);
     }
 
+    public function test_whatsapp_lista_os_numeros_e_o_de_outra_conta_nao_e_encontrado(): void
+    {
+        $numeros = $this->radar->mensagens()->numeros();
+        $this->assertIsArray($numeros);
+        foreach ($numeros as $n) {
+            $this->assertSame('whatsapp', $n['canal']);
+            foreach (['id', 'numero', 'status', 'principal', 'qualidade', 'limite', 'vazao', 'nome_status', 'situacao_conta', 'atualizado_em'] as $campo) {
+                $this->assertArrayHasKey($campo, $n);
+            }
+            $this->assertArrayNotHasKey('waba_id', $n);
+            $this->assertArrayNotHasKey('phone_number_id', $n);
+            $this->assertSame($n['id'], $this->radar->mensagens()->numero($n['id'])['id']);
+        }
+
+        try {
+            $this->radar->mensagens()->numero(str_repeat('0', 24));
+            $this->fail('deveria lancar');
+        } catch (NaoEncontrado $e) {
+            $this->assertSame('nao_encontrado', $e->codigo);
+        }
+    }
+
     public function test_whatsapp_modelo_em_sandbox(): void
     {
         $r = $this->radar->mensagens()->enviar('+5511900000000', null, null, 'whatsapp', null, ['nome' => 'contrato_teste', 'parametros' => ['a']]);

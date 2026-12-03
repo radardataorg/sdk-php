@@ -320,6 +320,8 @@ $radar->mensagens()->enviar('+5511999999999', null, 'pedido-48213-aviso', 'whats
 - Eventos: `mensagem.recebida` (com `texto`, `de` e `nome` de quem escreveu, para
   você responder, e o `preco` cobrado), `mensagem.entregue`, `mensagem.lida`,
   `mensagem.falhou` e `modelo.status`. O conteúdo some da Radar Data em 30 dias.
+- Qualidade e limite do número: `numero.qualidade`, `numero.limite`, `numero.situacao` e
+  `modelo.qualidade` (veja [Números, qualidade e limites](#números-qualidade-e-limites)).
 
 #### Modelos
 
@@ -400,6 +402,84 @@ $radar->mensagens()->enviar('+5511999999999', null, 'pedido-48213-aviso', 'whats
   `['link' => ..., 'tipo' => ...]` (a mídia, https; sem `tipo`, deduzido pela extensão),
   e `botoes` são `['indice' => ..., 'valor' => ..., 'tipo' => ...]` (`url` por padrão, ou
   `copiar_codigo`). Errado volta `modelo_invalido`.
+
+#### Números, qualidade e limites
+
+A Meta dá a cada número uma nota de qualidade, pelo que as pessoas fazem com as
+mensagens (bloquear e denunciar derrubam a nota), e um limite de quantos **contatos
+diferentes** a conta pode procurar com modelo em **24 horas**. Responder quem escreveu
+dentro da janela não conta nesse limite. A Radar Data lê isso da Meta de tempos em
+tempos e devolve já traduzido, sem chamar a Meta na hora:
+
+```php
+use RadarData\Recursos\Mensagens;
+
+foreach ($radar->mensagens()->numeros() as $n) {
+    $limite = $n['limite']['nivel'] ?? 'não informado';
+    echo "{$n['numero']}: qualidade {$n['qualidade']}, limite {$limite}\n";
+}
+
+$um = $radar->mensagens()->numero($id);   // o mesmo `id` que vai em `$de`
+```
+
+```json
+{
+  "id": "f3a9c1e7b5d2084a6c1e9b37",
+  "canal": "whatsapp",
+  "numero": "+55 (11) *****-9999",
+  "nome": "Loja Exemplo",
+  "status": "ativo",
+  "principal": true,
+  "qualidade": "alta",
+  "limite": { "nivel": "2k", "contatos_24h": 2000 },
+  "vazao": "padrao",
+  "nome_status": "aprovado",
+  "situacao_conta": "disponivel",
+  "atualizado_em": "2026-12-03T10:00:00-03:00"
+}
+```
+
+- `qualidade` (`Mensagens::QUALIDADES`): `alta`, `media`, `baixa`, ou `null` enquanto a
+  Meta não deu nota. Com `baixa`, a Meta pode reduzir o limite: reveja o que está mandando.
+- `limite`: `nivel` (`Mensagens::NIVEIS_DE_LIMITE`) é `250`, `1k`, `2k`, `10k`, `100k` ou
+  `ilimitado`, e `contatos_24h` é o número (`null` em `ilimitado`). O limite é da conta de
+  WhatsApp Business, não do número: dois números da mesma conta mostram o mesmo. `limite`
+  inteiro vem `null` quando a Meta não informou.
+- `vazao` (`Mensagens::VAZOES`): `padrao` ou `alta`, quantas mensagens por segundo o número
+  aguenta.
+- `nome_status` (`Mensagens::STATUS_DO_NOME`): o nome de exibição está `aprovado`,
+  `pendente` (em análise), `recusado` ou `sem_nome`.
+- `situacao_conta` (`Mensagens::SITUACOES_DA_CONTA`): a conta pode mandar mensagem
+  (`disponivel`), está `limitada` ou `bloqueada`.
+- `status`: `ativo`, `pendente` ou `erro`. A lista traz os três.
+- Número de outra conta: `NaoEncontrado` com `nao_encontrado`. Escopo `mensagens`.
+
+Quando algo muda, chega um webhook. Inscreva o endereço nesses eventos na configuração
+de webhooks do painel; a primeira leitura de um número recém conectado não avisa.
+
+| Evento | Quando |
+|---|---|
+| `numero.qualidade` | A nota do número mudou |
+| `numero.limite` | O nível do limite mudou |
+| `numero.situacao` | A situação do nome ou da conta mudou |
+| `modelo.qualidade` | A nota de um modelo mudou |
+
+```php
+$evento = Assinatura::exigir($request->getContent(), $request->header('X-RadarData-Signature'), config('radardata.webhook_secret'));
+
+if (($evento['event'] ?? null) === 'numero.qualidade' && $evento['mudanca']['para'] === Mensagens::QUALIDADE_BAIXA) {
+    Log::warning("{$evento['numero']['numero']} caiu de {$evento['mudanca']['de']} para baixa");
+}
+if (($evento['event'] ?? null) === 'modelo.qualidade') {
+    $m = $evento['modelo'];   // id, nome, idioma, qualidade
+    Log::info("{$m['nome']} ({$m['idioma']}): {$evento['mudanca']['de']} -> {$evento['mudanca']['para']}");
+}
+```
+
+O corpo de `numero.*` é `['event', 'numero', 'mudanca' => ['campo', 'de', 'para']]`, com o
+número no mesmo formato de `numeros()`; em `numero.limite`, `de` e `para` são o `nivel`. O
+de `modelo.qualidade` é `['event', 'modelo' => ['id', 'nome', 'idioma', 'qualidade'],
+'numero' => ['id'], 'mudanca']`.
 
 ### Messenger e Instagram
 

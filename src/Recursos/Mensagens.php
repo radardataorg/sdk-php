@@ -69,6 +69,30 @@ class Mensagens
         'conteudo_divergente', 'categoria_indisponivel',
     ];
 
+    /** Nota de qualidade do numero ou do modelo (`qualidade`), ou `null` enquanto a Meta nao deu. */
+    public const QUALIDADES = ['alta', 'media', 'baixa'];
+
+    public const QUALIDADE_ALTA = 'alta';
+
+    public const QUALIDADE_MEDIA = 'media';
+
+    public const QUALIDADE_BAIXA = 'baixa';
+
+    /**
+     * Nivel do limite de envio (`limite.nivel`), em contatos unicos por 24 horas. E da conta de
+     * WhatsApp Business: dois numeros da mesma conta mostram o mesmo.
+     */
+    public const NIVEIS_DE_LIMITE = ['250', '1k', '2k', '10k', '100k', 'ilimitado'];
+
+    /** Vazao do numero (`vazao`). */
+    public const VAZOES = ['padrao', 'alta'];
+
+    /** Situacao do nome de exibicao na analise da Meta (`nome_status`). */
+    public const STATUS_DO_NOME = ['aprovado', 'pendente', 'recusado', 'sem_nome'];
+
+    /** Se a conta de WhatsApp pode mandar mensagem (`situacao_conta`). */
+    public const SITUACOES_DA_CONTA = ['disponivel', 'limitada', 'bloqueada'];
+
     public function __construct(private readonly Transporte $t) {}
 
     /**
@@ -132,6 +156,31 @@ class Mensagens
         );
 
         return ['mensagem' => $r['data'] ?? [], 'meta' => $r['meta'] ?? []];
+    }
+
+    /**
+     * Os numeros de WhatsApp conectados (ativos, pendentes e com erro), com o que a Meta mede de
+     * cada um, ja traduzido: `id` (o que vai em `$de`), `canal`, `numero` (mascarado), `nome`,
+     * `status` (`ativo`, `pendente` ou `erro`), `principal`, `qualidade` (`QUALIDADES` ou `null`),
+     * `limite` (`['nivel' => ..., 'contatos_24h' => ...]` ou `null`), `vazao`, `nome_status`,
+     * `situacao_conta` e `atualizado_em`. Leitura do que a Radar Data guardou, sem chamar a Meta.
+     * Mudanca chega nos webhooks `numero.qualidade`, `numero.limite` e `numero.situacao`.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function numeros(): array
+    {
+        return $this->t->pedir('GET', 'mensagens/numeros');
+    }
+
+    /**
+     * Um numero pelo `id`. `NaoEncontrado` com `nao_encontrado` quando nao e da sua conta.
+     *
+     * @return array<string, mixed>
+     */
+    public function numero(string $id): array
+    {
+        return $this->t->pedir('GET', 'mensagens/numeros/'.rawurlencode($id));
     }
 
     /**
