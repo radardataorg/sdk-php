@@ -345,6 +345,66 @@ class MensagensTest extends TestCase
         $this->assertSame('excluido', $excluido['status']);
     }
 
+    private const NUMERO = [
+        'id' => 'nnnnnnnnnnnnnnnnnnnnnnnn',
+        'canal' => 'whatsapp',
+        'numero' => '+55 (19) *****-0269',
+        'nome' => 'Loja Exemplo',
+        'status' => 'ativo',
+        'principal' => true,
+        'qualidade' => 'alta',
+        'limite' => ['nivel' => '2k', 'contatos_24h' => 2000],
+        'vazao' => 'padrao',
+        'nome_status' => 'pendente',
+        'situacao_conta' => 'disponivel',
+        'atualizado_em' => '2026-12-03T10:00:00-03:00',
+    ];
+
+    public function test_lista_os_numeros_com_qualidade_e_limite_traduzidos(): void
+    {
+        $semNota = ['id' => str_repeat('m', 24), 'principal' => false, 'qualidade' => null, 'limite' => null, 'vazao' => null, 'nome_status' => null, 'situacao_conta' => null] + self::NUMERO;
+        $radar = $this->radar([new Response(200, [], json_encode(['data' => [self::NUMERO, $semNota]]))]);
+
+        $numeros = $radar->mensagens()->numeros();
+
+        $this->assertSame('GET', $this->enviados[0]['request']->getMethod());
+        $this->assertSame('https://api.exemplo/api/v2/mensagens/numeros', (string) $this->enviados[0]['request']->getUri());
+        $this->assertCount(2, $numeros);
+        $this->assertSame(Mensagens::QUALIDADE_ALTA, $numeros[0]['qualidade']);
+        $this->assertSame(['nivel' => '2k', 'contatos_24h' => 2000], $numeros[0]['limite']);
+        $this->assertNull($numeros[1]['limite']);
+        $this->assertNull($numeros[1]['qualidade']);
+    }
+
+    public function test_lista_de_numeros_vazia(): void
+    {
+        $radar = $this->radar([new Response(200, [], json_encode(['data' => []]))]);
+        $this->assertSame([], $radar->mensagens()->numeros());
+    }
+
+    public function test_mostra_um_numero_com_o_id_escapado(): void
+    {
+        $radar = $this->radar([new Response(200, [], json_encode(['data' => ['limite' => ['nivel' => 'ilimitado', 'contatos_24h' => null]] + self::NUMERO]))]);
+
+        $numero = $radar->mensagens()->numero('abc/../x');
+
+        $this->assertSame('/api/v2/mensagens/numeros/abc%2F..%2Fx', $this->enviados[0]['request']->getUri()->getPath());
+        $this->assertSame(['nivel' => 'ilimitado', 'contatos_24h' => null], $numero['limite']);
+    }
+
+    public function test_numero_de_outra_conta_vira_nao_encontrado_sem_repetir(): void
+    {
+        $radar = $this->radar([new Response(404, [], json_encode(['error' => ['code' => 'nao_encontrado', 'message' => 'x']]))]);
+
+        try {
+            $radar->mensagens()->numero(str_repeat('x', 24));
+            $this->fail('deveria lancar');
+        } catch (NaoEncontrado $e) {
+            $this->assertSame('nao_encontrado', $e->codigo);
+        }
+        $this->assertCount(1, $this->enviados);
+    }
+
     public function test_modelo_nao_editavel_e_nao_encontrado(): void
     {
         $radar = $this->radar([
