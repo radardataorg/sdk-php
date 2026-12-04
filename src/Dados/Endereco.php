@@ -3,7 +3,7 @@
 namespace RadarData\Dados;
 
 /**
- * Endereço de um CEP, no formato do OpenCEP. Campo que a fonte não tem vem como texto vazio,
+ * Endereço de um CEP, com os campos das APIs de CEP mais usadas. Campo que não existe vem vazio,
  * nunca nulo, como na API.
  */
 class Endereco

@@ -53,7 +53,8 @@ $sessao = RadarData::verify()->criarSessao('kyc-cnpj', ['cnpj' => '1122233300018
 
 ## CEP (gratuito)
 
-Consulta de CEP sem token e sem gastar saldo, no mesmo formato do OpenCEP.
+Consulta de CEP sem token e sem gastar saldo, com os mesmos campos das APIs
+de CEP mais usadas.
 Funciona até sem conta no RadarData:
 
 ```php

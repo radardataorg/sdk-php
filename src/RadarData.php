@@ -105,7 +105,7 @@ class RadarData
         return new Mensagens($this->transporte);
     }
 
-    /** CEP gratuito, no formato do OpenCEP. Não precisa de token nem gasta saldo. */
+    /** CEP gratuito. Não precisa de token nem gasta saldo. */
     public function cep(): Cep
     {
         return new Cep($this->transporte);
