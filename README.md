@@ -2,6 +2,7 @@
 
 SDK oficial do [RadarData](https://radardata.com.br) para PHP 8.2+, com
 integração pronta para Laravel. Embrulha a API pública (`/api/v2`): consultas,
+CEP gratuito,
 Verify (verificação de identidade), Motor de Análises, mensagens (SMS,
 WhatsApp, Messenger e Instagram) e webhooks.
 
@@ -49,6 +50,37 @@ use RadarData\Laravel\RadarDataFacade as RadarData;
 
 $sessao = RadarData::verify()->criarSessao('kyc-cnpj', ['cnpj' => '11222333000181']);
 ```
+
+## CEP (gratuito)
+
+Consulta de CEP sem token e sem gastar saldo, no mesmo formato do OpenCEP.
+Funciona até sem conta no RadarData:
+
+```php
+use RadarData\RadarData;
+
+$endereco = (new RadarData())->cep()->buscar('01001-000');
+
+if ($endereco === null) {
+    // o CEP não existe
+} else {
+    echo $endereco->logradouro;  // Praça da Sé
+    echo $endereco->localidade;  // São Paulo
+    echo $endereco->uf;          // SP
+    echo $endereco->ibge;        // 3550308
+    $endereco->paraArray();      // o JSON da API, campo a campo
+}
+```
+
+- Aceita `01001000` e `01001-000`. Outro formato volta `EntradaInvalida`
+  (`cep_invalido`) sem sair para a rede.
+- CEP que não existe volta `null`, e não exceção.
+- `ErroDoServidor` (503) quer dizer que nenhuma fonte respondeu naquele
+  momento. Não é o mesmo que "não existe": tente de novo depois.
+- O limite é de 60 consultas por minuto por IP. Acima disso vem
+  `MuitasTentativas`, e o SDK não repete sozinho.
+
+Campo que a fonte não tem vem como texto vazio, nunca `null`.
 
 ## Seus proprios fluxos de analise
 

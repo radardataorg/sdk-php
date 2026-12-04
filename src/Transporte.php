@@ -177,6 +177,33 @@ class Transporte
         ];
     }
 
+    /**
+     * Rota publica, fora da `/api/v2` (o CEP gratuito): sem token, sem repeticao. O caminho e
+     * relativo a `/api`, que sai da `base` configurada sem o `/v2` do fim. 404 volta `null`,
+     * porque ali "nao existe" e resposta, e nao erro.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function publico(string $caminho): ?array
+    {
+        $url = preg_replace('#/v2/?$#', '', rtrim($this->config->base, '/')).'/'.ltrim($caminho, '/');
+
+        try {
+            $resposta = $this->http->request('GET', $url, ['headers' => [
+                'Accept' => 'application/json',
+                'User-Agent' => $this->config->userAgent(),
+            ]]);
+        } catch (ConnectException|RequestException $e) {
+            throw new FalhaDeRede('Não foi possível falar com o RadarData: '.$e->getMessage(), codigo: 'falha_de_rede', anterior: $e);
+        }
+
+        if ($resposta->getStatusCode() === 404) {
+            return null;
+        }
+
+        return $this->interpretar($resposta);
+    }
+
     /** Recusas que a mesma chave devolve iguais: limite atingido, ou envio que ja terminou mal. */
     private const CODIGOS_FINAIS = ['limite_destino', 'limite_diario', 'teto_excedido', 'envio_incerto', 'envio_recusado'];
 

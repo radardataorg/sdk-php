@@ -4,6 +4,7 @@ namespace RadarData;
 
 use RadarData\Recursos\Analises;
 use RadarData\Recursos\Catalogo;
+use RadarData\Recursos\Cep;
 use RadarData\Recursos\Certificados;
 use RadarData\Recursos\Consultas;
 use RadarData\Recursos\Documentos;
@@ -21,6 +22,7 @@ use RadarData\Recursos\Webhooks;
  *     $radar = new RadarData('seu-token');
  *     $saldo = $radar->catalogo()->saldo();
  *     $sessao = $radar->verify()->criarSessao('kyc-cnpj', ['cnpj' => '...']);
+ *     $endereco = (new RadarData())->cep()->buscar('01001-000'); // gratuito, sem token
  *
  * O token e o de API, criado no painel, e NAO o de sessao do painel. Ele
  * carrega escopos: uma chamada fora do escopo do token volta
@@ -31,7 +33,8 @@ class RadarData
 {
     private readonly Transporte $transporte;
 
-    public function __construct(string|Configuracao $tokenOuConfig)
+    /** Sem token, só o que é gratuito funciona (`cep()`); o resto volta `NaoAutenticado`. */
+    public function __construct(string|Configuracao $tokenOuConfig = '')
     {
         $config = $tokenOuConfig instanceof Configuracao
             ? $tokenOuConfig
@@ -100,6 +103,12 @@ class RadarData
     public function mensagens(): Mensagens
     {
         return new Mensagens($this->transporte);
+    }
+
+    /** CEP gratuito, no formato do OpenCEP. Não precisa de token nem gasta saldo. */
+    public function cep(): Cep
+    {
+        return new Cep($this->transporte);
     }
 
     public function webhooks(): Webhooks
