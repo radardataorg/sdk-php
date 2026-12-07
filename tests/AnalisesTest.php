@@ -10,6 +10,7 @@ use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\TestCase;
 use RadarData\Configuracao;
+use RadarData\Erros\Conflito;
 use RadarData\Erros\MuitasTentativas;
 use RadarData\RadarData;
 
@@ -167,7 +168,7 @@ class AnalisesTest extends TestCase
                 'code' => 'verificacao_nao_refazivel', 'message' => 'A verificação de identidade desta análise foi aprovada.',
             ]]))])->analises()->novoLinkVerify('a1');
             $this->fail('deveria ter dado conflito');
-        } catch (\RadarData\Erros\Conflito $e) {
+        } catch (Conflito $e) {
             $this->assertSame('verificacao_nao_refazivel', $e->codigo);
         }
     }
