@@ -124,4 +124,64 @@ class AnalisesTest extends TestCase
             $this->assertCount(0, $this->enviados);
         }
     }
+
+    public function test_renovar_verify_manda_o_prazo_para_a_rota_da_analise(): void
+    {
+        $r = $this->radar([new Response(200, [], json_encode(['data' => [
+            'id' => 'a1', 'estado' => 'COLETA',
+            'pendencia' => ['tipo' => 'verify', 'url' => 'https://verify/s/x', 'expires_at' => '2026-12-08T17:53:09-03:00'],
+        ]]))])->analises()->renovarVerify('a1', 1440);
+
+        $req = $this->enviados[0]['request'];
+        $this->assertSame('POST', $req->getMethod());
+        $this->assertSame('/api/v2/analises/a1/verify/renovar', $req->getUri()->getPath());
+        $this->assertSame(['expires_in_minutes' => 1440], json_decode((string) $req->getBody(), true));
+        $this->assertSame('2026-12-08T17:53:09-03:00', $r['pendencia']['expires_at']);
+    }
+
+    public function test_renovar_verify_sem_prazo_nao_manda_corpo(): void
+    {
+        $this->radar([new Response(200, [], json_encode(['data' => ['id' => 'a1']]))])
+            ->analises()->renovarVerify('a1');
+
+        $this->assertNull(json_decode((string) $this->enviados[0]['request']->getBody(), true));
+    }
+
+    public function test_novo_link_verify_devolve_o_link_novo(): void
+    {
+        $r = $this->radar([new Response(200, [], json_encode(['data' => [
+            'id' => 'a1', 'estado' => 'COLETA', 'decisao' => null,
+            'pendencia' => ['tipo' => 'verify', 'session_id' => 's2', 'url' => 'https://verify/s/novo'],
+        ]]))])->analises()->novoLinkVerify('a1');
+
+        $req = $this->enviados[0]['request'];
+        $this->assertSame('POST', $req->getMethod());
+        $this->assertSame('/api/v2/analises/a1/verify/novo', $req->getUri()->getPath());
+        $this->assertSame('https://verify/s/novo', $r['pendencia']['url']);
+    }
+
+    public function test_novo_link_verify_recusado_vira_conflito_com_o_codigo(): void
+    {
+        try {
+            $this->radar([new Response(409, [], json_encode(['error' => [
+                'code' => 'verificacao_nao_refazivel', 'message' => 'A verificação de identidade desta análise foi aprovada.',
+            ]]))])->analises()->novoLinkVerify('a1');
+            $this->fail('deveria ter dado conflito');
+        } catch (\RadarData\Erros\Conflito $e) {
+            $this->assertSame('verificacao_nao_refazivel', $e->codigo);
+        }
+    }
+
+    public function test_renovar_sessao_do_verify(): void
+    {
+        $s = $this->radar([new Response(200, [], json_encode([
+            'session_id' => 's1', 'url' => 'https://verify/s/x', 'status' => 'pending', 'expires_at' => '2026-12-08T10:00:00-03:00',
+        ]))])->verify()->renovar('s1', 120);
+
+        $req = $this->enviados[0]['request'];
+        $this->assertSame('/api/v2/verify/sessions/s1/renew', $req->getUri()->getPath());
+        $this->assertSame(['expires_in_minutes' => 120], json_decode((string) $req->getBody(), true));
+        $this->assertSame('https://verify/s/x', $s->url);
+        $this->assertSame('2026-12-08T10:00:00-03:00', $s->expiraEm);
+    }
 }

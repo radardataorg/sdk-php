@@ -43,4 +43,18 @@ class Verify
     {
         return SessaoVerify::de($this->t->pedir('POST', 'verify/sessions/'.rawurlencode($id).'/cancel'));
     }
+
+    /**
+     * Mesmo link, prazo novo. O prazo conta de agora; sem `$minutos`, vale a
+     * validade do fluxo. Entre 5 e 1440 minutos. Nao cobra nada.
+     *
+     * Sessao ja encerrada (venceu, concluiu, cancelou) responde
+     * `Conflito` (`sessao_nao_renovavel`): crie outra.
+     */
+    public function renovar(string $id, ?int $minutos = null): SessaoVerify
+    {
+        $corpo = $minutos !== null ? ['expires_in_minutes' => $minutos] : null;
+
+        return SessaoVerify::de($this->t->pedir('POST', 'verify/sessions/'.rawurlencode($id).'/renew', $corpo));
+    }
 }

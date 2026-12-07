@@ -219,6 +219,17 @@ if ($sessao->concluida() && $sessao->aprovada()) {
 > cegas**: você pagaria duas sessões. Mande um `reference_id` seu e procure por
 > ele antes de criar outra.
 
+O link está para vencer? Renove: é o **mesmo link**, com prazo novo contado de
+agora (5 a 1440 minutos; sem o número, a validade do fluxo). Não cobra nada.
+
+```php
+$sessao = $radar->verify()->renovar($sessao->id, 1440);
+echo $sessao->expiraEm;
+```
+
+Sessão já encerrada (venceu, concluiu, cancelou) não renova: vem `Conflito`
+com o código `sessao_nao_renovavel`, e aí é criar outra.
+
 ## Análises
 
 Assíncrono: criar devolve o id, o resultado chega por webhook.
@@ -274,6 +285,31 @@ $link = $r['pendencia']['url'] ?? null;
 
 > Até a 0.3.0 este método mandava `decisao` e a API recusava toda chamada com
 > 422. A partir da 0.4.0 manda `acao`, que é o contrato da API.
+
+### O link do titular vai vencer, ou ele não passou
+
+Enquanto a análise espera o titular, o prazo do link vem em
+`pendencia.expires_at`. Para dar mais tempo, com o **mesmo link**:
+
+```php
+$r = $radar->analises()->renovarVerify($id, 1440); // minutos; sem o número, a validade do fluxo
+echo $r['pendencia']['expires_at'];
+```
+
+Se a análise já fechou porque o titular deixou o link vencer, cancelou ou não
+passou na verificação, gere um **link novo para a mesma análise**. Ela volta
+para a verificação: o que veio antes não roda nem é cobrado de novo, e o produto
+não é cobrado outra vez. A sessão nova cobra só o que o titular fizer nela.
+
+```php
+$r = $radar->analises()->novoLinkVerify($id);
+$link = $r['pendencia']['url'];      // mande para o titular
+```
+
+Depois chegam `analise.pendente` e `analise.decidida` de novo, com o mesmo `id`.
+Vale para análise `REPROVADA` ou `REVISAO` até 7 dias depois de criada. Com a
+verificação aprovada ou em revisão manual vem `Conflito`
+(`verificacao_nao_refazivel`).
 
 ## Mensagens
 
