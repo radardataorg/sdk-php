@@ -22,6 +22,8 @@ class Servico
         public readonly ?string $rota = null,
         /** Monitoramento judicial: cria por `monitoramentosJudiciais()`, nao por `consultas()`. */
         public readonly bool $monitoramento = false,
+        /** Preco em milesimos de real (99 = R$ 0,099). O SMS tem fracao de centavo; `precoCentavos` vem arredondado. */
+        public readonly ?int $precoMilesimos = null,
     ) {}
 
     /** @param array<string, mixed> $d */
@@ -36,6 +38,7 @@ class Servico
             precoCentavos: (int) ($d['preco'] ?? 0),
             rota: $d['rota'] ?? null,
             monitoramento: ($d['rota'] ?? null) === '/api/v2/monitoramentos-judiciais',
+            precoMilesimos: isset($d['preco_milesimos']) ? (int) $d['preco_milesimos'] : ((int) ($d['preco'] ?? 0)) * 10,
         );
     }
 }

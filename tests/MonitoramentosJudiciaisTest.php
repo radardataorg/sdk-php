@@ -101,4 +101,16 @@ class MonitoramentosJudiciaisTest extends TestCase
         $this->assertFalse($cpf->monitoramento);
         $this->assertTrue($mon->monitoramento);
     }
+
+    /** D-0150: o SMS custa R$ 0,099; sem o campo novo, vale o centavo vezes 10. */
+    public function test_catalogo_traz_o_preco_em_milesimos(): void
+    {
+        [$sms, $cpf] = $this->radar([new Response(200, [], json_encode(['data' => [
+            ['slug' => 'sms', 'preco' => 10, 'preco_milesimos' => 99, 'rota' => '/api/v2/mensagens'],
+            ['slug' => 'cpf', 'preco' => 10, 'rota' => '/api/v2/cpf'],
+        ]]))])->catalogo()->servicos();
+
+        $this->assertSame(99, $sms->precoMilesimos);
+        $this->assertSame(100, $cpf->precoMilesimos);
+    }
 }
