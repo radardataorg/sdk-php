@@ -323,7 +323,7 @@ SMS, WhatsApp, Messenger e Instagram saem pelo mesmo método, mudando o canal.
 ### SMS
 
 Escopo `mensagens`, que **não vem ligado por padrão**: marque ao criar o token.
-Cobra por mensagem aceita; o que falha volta para o saldo.
+Cobra **R$ 0,099 por mensagem aceita**; o que falha volta para o saldo.
 
 ```php
 $r = $radar->mensagens()->enviar(
@@ -332,9 +332,18 @@ $r = $radar->mensagens()->enviar(
     'pedido-48213-codigo',   // repetir com a mesma chave não manda de novo
 );
 
-$r['mensagem']['status'];   // "aceita": saiu para a operadora
-$r['meta']['saldo'];        // em centavos
+$r['mensagem']['status'];            // "aceita": saiu para a operadora
+$r['mensagem']['preco'];             // 9 ou 10: o que saiu do saldo nesta mensagem, em centavos
+$r['mensagem']['preco_milesimos'];   // 99: o preço unitário em milésimos de real (R$ 0,099)
+$r['meta']['saldo'];                 // em centavos
 ```
+
+- **Preço**: o saldo é em centavos inteiros e o SMS custa R$ 0,099, então cada
+  mensagem debita 9 ou 10 centavos e a fração se acumula: dez SMS saem R$ 0,99.
+  `preco` (na mensagem e em `meta.preco`) é o que saiu do saldo **nesta**
+  mensagem e fecha com o extrato; `preco_milesimos` (na mensagem e em
+  `meta.preco_milesimos`) é o preço unitário, 99. Os webhooks `mensagem.*` trazem
+  os dois campos.
 
 - Até 160 caracteres. **Acento sai** antes do envio e **emoji recusa** a
   mensagem (`EntradaInvalida`, `codigo` = `texto_invalido`), sem cobrar.
@@ -370,7 +379,7 @@ O perfil do número (foto, descrição, endereço, site e o pedido de troca do n
 exibição) também se acerta no painel.
 
 **Cobrança**: R$ 0,03 por mensagem enviada ou recebida, debitado do saldo (`preco` na
-mensagem e em `meta.preco`, também no texto livre). A tarifa da Meta, quando há, vai
+mensagem e em `meta.preco`, em centavos, também no texto livre; `preco_milesimos` = 30). A tarifa da Meta, quando há, vai
 direto na conta de WhatsApp do cliente, como antes.
 
 **Janela de atendimento**: 24 horas a partir da **última** mensagem da pessoa, renovada

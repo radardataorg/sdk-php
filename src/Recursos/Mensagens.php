@@ -7,7 +7,8 @@ use RadarData\Transporte;
 /**
  * Mensagens: SMS, WhatsApp, Messenger e Instagram no mesmo metodo, mudando so o `canal`.
  * Escopo `mensagens`, que NAO vem ligado por padrao no token. O SMS GASTA SALDO por
- * mensagem aceita; o que falha volta para o saldo. O WhatsApp cobra R$ 0,03 por mensagem
+ * mensagem aceita, R$ 0,099 cada (`preco_milesimos` = 99); o saldo segue em centavos, entao
+ * cada SMS debita 9 ou 10 centavos (`preco`). O que falha volta para o saldo. O WhatsApp cobra R$ 0,03 por mensagem
  * enviada ou recebida, e a tarifa da Meta vai direto na conta de WhatsApp do cliente.
  * Messenger e Instagram nao cobram por mensagem: cada pagina ou perfil conectado paga uma
  * mensalidade.
@@ -125,12 +126,16 @@ class Mensagens
      * cobrado. Reenviar com chave nova pode fazer a pessoa receber duas.
      *
      * A `mensagem` traz `id`, `canal`, `para` (mascarado), `status` (as constantes `STATUS_*`),
-     * `erro` e `preco`; no SMS tambem `entregue_em`; no WhatsApp, Messenger e Instagram tambem `direcao`, `conexao` (o `id` do numero, da
+     * `erro`, `preco` (o que saiu do saldo NESTA mensagem, em centavos inteiros: no SMS, 9 ou 10)
+     * e `preco_milesimos` (o preco unitario em milesimos de real, 99 = R$ 0,099); no SMS tambem `entregue_em`; no WhatsApp, Messenger e Instagram tambem `direcao`, `conexao` (o `id` do numero, da
      * pagina ou do perfil, que e o `$de` da resposta), `entregue_em` e `lida_em`. No WhatsApp,
      * ainda `janela` (`['aberta_por' => 'cliente', 'inicio' => ..., 'fim' => ...]`, ou `null`
      * para modelo mandado fora da janela) e `modelo_categoria` (`null` no texto livre).
      *
-     * @return array{mensagem: array<string, mixed>, meta: array{saldo?: int, preco?: int, sandbox?: bool}}
+     * O `meta` traz `saldo` e `preco` em centavos, `preco_milesimos` e `sandbox`. Os webhooks
+     * `mensagem.*` trazem a mesma mensagem, com `preco` e `preco_milesimos`.
+     *
+     * @return array{mensagem: array<string, mixed>, meta: array{saldo?: int, preco?: int, preco_milesimos?: int, sandbox?: bool}}
      */
     public function enviar(string $para, ?string $texto, ?string $chaveIdempotencia = null, string $canal = self::CANAL_SMS, ?string $de = null, ?array $modelo = null, ?string $etiqueta = null): array
     {
@@ -311,7 +316,8 @@ class Mensagens
     }
 
     /**
-     * Uma mensagem, com o `texto` enviado. Depois de 30 dias o texto vem `null`.
+     * Uma mensagem, com o `texto` enviado. Depois de 30 dias o texto vem `null`. Traz `preco`
+     * (centavos que sairam do saldo nesta mensagem) e `preco_milesimos` (o preco unitario).
      *
      * @return array<string, mixed>
      */

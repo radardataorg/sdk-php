@@ -26,7 +26,7 @@ class MensagensTest extends TestCase
     /** @var list<array{request: Request}> */
     private array $enviados = [];
 
-    private const ACEITA = ['id' => 'k3x9q2m7v1w8z4t6r0p5n2bc', 'canal' => 'sms', 'para' => '(11) *****-9999', 'status' => 'aceita', 'erro' => null, 'preco' => 40];
+    private const ACEITA = ['id' => 'k3x9q2m7v1w8z4t6r0p5n2bc', 'canal' => 'sms', 'para' => '(11) *****-9999', 'status' => 'aceita', 'erro' => null, 'preco' => 10, 'preco_milesimos' => 99];
 
     private function radar(array $respostas): RadarData
     {
@@ -42,7 +42,7 @@ class MensagensTest extends TestCase
 
     public function test_envia_sms_com_a_chave_e_devolve_mensagem_e_saldo(): void
     {
-        $r = $this->radar([new Response(201, [], json_encode(['data' => self::ACEITA, 'meta' => ['saldo' => 9960, 'preco' => 40, 'sandbox' => false]]))])
+        $r = $this->radar([new Response(201, [], json_encode(['data' => self::ACEITA, 'meta' => ['saldo' => 9990, 'preco' => 10, 'preco_milesimos' => 99, 'sandbox' => false]]))])
             ->mensagens()->enviar('+5511999999999', 'Seu codigo e 482913.', 'pedido-1-codigo');
 
         $req = $this->enviados[0]['request'];
@@ -51,7 +51,10 @@ class MensagensTest extends TestCase
         $this->assertSame('pedido-1-codigo', $req->getHeaderLine('Idempotency-Key'));
         $this->assertSame(['canal' => 'sms', 'para' => '+5511999999999', 'texto' => 'Seu codigo e 482913.'], json_decode((string) $req->getBody(), true));
         $this->assertSame('aceita', $r['mensagem']['status']);
-        $this->assertSame(9960, $r['meta']['saldo']);
+        $this->assertSame(9990, $r['meta']['saldo']);
+        $this->assertSame(10, $r['meta']['preco']);
+        $this->assertSame(99, $r['meta']['preco_milesimos']);
+        $this->assertSame(99, $r['mensagem']['preco_milesimos']);
     }
 
     public function test_sem_chave_gera_uma_e_repete_com_a_mesma_depois_de_503(): void
@@ -107,7 +110,8 @@ class MensagensTest extends TestCase
 
         $this->assertSame(Mensagens::STATUS_NAO_ENTREGUE, $uma['status']);
         $this->assertNull($uma['erro']);
-        $this->assertSame(40, $uma['preco']);
+        $this->assertSame(10, $uma['preco']);
+        $this->assertSame(99, $uma['preco_milesimos']);
     }
 
     public function test_resultado_de_consulta_devolve_o_corpo_inteiro(): void
