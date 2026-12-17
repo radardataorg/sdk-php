@@ -447,4 +447,57 @@ class MensagensTest extends TestCase
         $this->assertStringContainsString('filename="caixa.jpg"', (string) $req->getBody());
         $this->assertSame(['arquivo_id' => '4::aGFuZGxl', 'tipo' => 'imagem'], $r);
     }
+
+    public function test_lote_manda_a_lista_com_a_chave_e_devolve_o_lote(): void
+    {
+        $lote = ['id' => 'a1b2c3d4e5f6g7h8i9j0k1l2', 'canal' => 'sms', 'status' => 'processando', 'total' => 2, 'contagem' => ['pendente' => 2]];
+        $r = $this->radar([new Response(202, [], json_encode(['data' => $lote]))])
+            ->mensagens()->enviarLote(['+5511999999999', '+5521988887777'], 'Sua fatura vence amanha', 'campanha-12', ritmo: ['por_minuto' => 5]);
+
+        $req = $this->enviados[0]['request'];
+        $this->assertSame('POST', $req->getMethod());
+        $this->assertSame('/api/v2/mensagens/lotes', $req->getUri()->getPath());
+        $this->assertSame('campanha-12', $req->getHeaderLine('Idempotency-Key'));
+        $this->assertSame(['canal' => 'sms', 'destinatarios' => ['+5511999999999', '+5521988887777'], 'texto' => 'Sua fatura vence amanha', 'ritmo' => ['por_minuto' => 5]], json_decode((string) $req->getBody(), true));
+        $this->assertSame('processando', $r['status']);
+    }
+
+    public function test_lote_de_whatsapp_com_parametros_por_numero_e_chave_gerada(): void
+    {
+        $this->radar([new Response(202, [], json_encode(['data' => ['id' => 'x', 'status' => 'processando']]))])
+            ->mensagens()->enviarLote([['para' => '+5511999999999', 'parametros' => ['Ana']]], canal: Mensagens::CANAL_WHATSAPP, modelo: ['nome' => 'aviso_fatura']);
+
+        $req = $this->enviados[0]['request'];
+        $this->assertNotSame('', $req->getHeaderLine('Idempotency-Key'));
+        $this->assertSame([
+            'canal' => 'whatsapp',
+            'destinatarios' => [['para' => '+5511999999999', 'parametros' => ['Ana']]],
+            'modelo' => ['nome' => 'aviso_fatura', 'idioma' => 'pt_BR', 'parametros' => []],
+        ], json_decode((string) $req->getBody(), true));
+    }
+
+    public function test_lote_le_numeros_filtrados_e_cancela(): void
+    {
+        $id = 'a1b2c3d4e5f6g7h8i9j0k1l2';
+        $radar = $this->radar([
+            new Response(200, [], json_encode(['data' => ['id' => $id, 'status' => 'processando']])),
+            new Response(200, [], json_encode(['data' => [['ordem' => 1, 'status' => 'sem_saldo']], 'meta' => ['pagina' => 1, 'paginas' => 1, 'total' => 1]])),
+            new Response(200, [], json_encode(['data' => ['id' => $id, 'status' => 'cancelado']])),
+            new Response(409, [], json_encode(['error' => ['code' => 'lote_finalizado', 'message' => 'Este lote já terminou e não pode ser cancelado.']])),
+        ]);
+
+        $this->assertSame($id, $radar->mensagens()->lote($id)['id']);
+        $numeros = $radar->mensagens()->numerosDoLote($id, 'sem_saldo');
+        $this->assertSame('status=sem_saldo&page=1&per_page=100', $this->enviados[1]['request']->getUri()->getQuery());
+        $this->assertSame('sem_saldo', $numeros['data'][0]['status']);
+        $this->assertSame('cancelado', $radar->mensagens()->cancelarLote($id)['status']);
+        $this->assertSame('/api/v2/mensagens/lotes/'.$id.'/cancelar', $this->enviados[2]['request']->getUri()->getPath());
+
+        try {
+            $radar->mensagens()->cancelarLote($id);
+            $this->fail('lote terminado tem de recusar');
+        } catch (Conflito $e) {
+            $this->assertSame('lote_finalizado', $e->codigo);
+        }
+    }
 }

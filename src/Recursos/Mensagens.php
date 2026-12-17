@@ -94,6 +94,12 @@ class Mensagens
     /** Se a conta de WhatsApp pode mandar mensagem (`situacao_conta`). */
     public const SITUACOES_DA_CONTA = ['disponivel', 'limitada', 'bloqueada'];
 
+    /** Status do lote (D-0159). `pausado` espera saldo ou a virada do dia, conforme `motivo`. */
+    public const STATUS_DO_LOTE = ['processando', 'pausado', 'concluido', 'parcial', 'cancelado', 'interrompido'];
+
+    /** O que aconteceu com cada numero do lote. `ignorado` e numero invalido ou repetido na lista. */
+    public const STATUS_DO_NUMERO_DO_LOTE = ['pendente', 'processando', 'aceita', 'falhou', 'ignorado', 'sem_saldo', 'envio_incerto', 'limite_destino', 'limite_diario', 'cancelado'];
+
     public function __construct(private readonly Transporte $t) {}
 
     /**
@@ -161,6 +167,93 @@ class Mensagens
         );
 
         return ['mensagem' => $r['data'] ?? [], 'meta' => $r['meta'] ?? []];
+    }
+
+    /**
+     * Manda SMS ou WhatsApp para uma lista de numeros numa chamada so (D-0159). A api so valida
+     * e enfileira: os numeros saem depois, um por vez, no ritmo da conta (10 por minuto se ela
+     * nao tiver outro), e cada um chega no webhook `mensagem.*` como no `enviar`. Volta o lote
+     * com `status` = `processando`; acompanhe por `lote()` ou `numerosDoLote()`.
+     *
+     * `$destinatarios`: celulares (`'+5511999999999'`) ou, no WhatsApp, `['para' => ...,
+     * 'parametros' => [...]]` com os parametros do modelo so daquele numero. Numero invalido ou
+     * repetido fica `ignorado`, e o resto segue. No SMS, `$texto` (ate 160 caracteres); no
+     * WhatsApp, so `$modelo` aprovado. `$ritmo`: `['por_minuto' => 5]` ou
+     * `['intervalo_segundos' => 30]`, nunca mais rapido que o maximo da conta
+     * (`EntradaInvalida` com `ritmo_invalido`).
+     *
+     * Cada numero e cobrado so quando sai. Sem saldo, ele nao sai nem paga, e o lote fecha
+     * `parcial` ou pausa ate o saldo entrar, conforme a conta.
+     *
+     * A chave e GERADA quando voce nao passa uma; repetir com a mesma chave devolve o mesmo
+     * lote, sem mandar nada de novo. Passe uma chave sua ligada a campanha.
+     *
+     * @param  list<string|array{para: string, parametros?: list<string>}>  $destinatarios
+     * @return array<string, mixed> o lote: `id`, `canal`, `status`, `motivo`, `erro`, `total`, `contagem`, `intervalo_segundos`, `pausado_em`, `pausa_expira_em`, `retido_ate`, `criado_em`, `finalizado_em`, `sandbox`
+     */
+    public function enviarLote(array $destinatarios, ?string $texto = null, ?string $chaveIdempotencia = null, string $canal = self::CANAL_SMS, ?array $modelo = null, ?string $de = null, ?array $ritmo = null): array
+    {
+        $corpo = ['canal' => $canal, 'destinatarios' => array_values($destinatarios)];
+        if ($modelo !== null) {
+            $corpo['modelo'] = $modelo + ['idioma' => 'pt_BR', 'parametros' => []];
+        } else {
+            $corpo['texto'] = (string) $texto;
+        }
+        if ($de !== null && $de !== '') {
+            $corpo['de'] = $de;
+        }
+        if ($ritmo !== null) {
+            $corpo['ritmo'] = $ritmo;
+        }
+
+        return $this->t->pedir('POST', 'mensagens/lotes', $corpo, chaveIdempotencia: $chaveIdempotencia ?: Consultas::chave());
+    }
+
+    /**
+     * Um lote, com quantos numeros em cada situacao (`contagem`).
+     *
+     * @return array<string, mixed>
+     */
+    public function lote(string $id): array
+    {
+        return $this->t->pedir('GET', 'mensagens/lotes/'.rawurlencode($id));
+    }
+
+    /**
+     * Os lotes da conta, do mais novo para o mais antigo.
+     *
+     * @return array{data: list<array<string, mixed>>, meta: array<string, int>}
+     */
+    public function lotes(int $pagina = 1, int $porPagina = 25): array
+    {
+        return $this->t->pedir('GET', 'mensagens/lotes', null, ['page' => $pagina, 'per_page' => $porPagina], envelope: true);
+    }
+
+    /**
+     * Os numeros de um lote, na ordem da lista: `ordem`, `para` (mascarado), `status`
+     * (`STATUS_DO_NUMERO_DO_LOTE`), `erro`, `mensagem_id` e `processado_em`.
+     *
+     * @return array{data: list<array<string, mixed>>, meta: array<string, int>}
+     */
+    public function numerosDoLote(string $id, ?string $status = null, int $pagina = 1, int $porPagina = 100): array
+    {
+        $query = ['page' => $pagina, 'per_page' => $porPagina];
+        if ($status !== null && $status !== '') {
+            $query = ['status' => $status] + $query;
+        }
+
+        return $this->t->pedir('GET', 'mensagens/lotes/'.rawurlencode($id).'/itens', null, $query, envelope: true);
+    }
+
+    /**
+     * Para o lote: o numero que ja esta saindo termina, e os que faltam ficam `cancelado`, sem
+     * cobrar. Lote que ja terminou: `Conflito` com `lote_finalizado`.
+     *
+     * @return array<string, mixed>
+     */
+    public function cancelarLote(string $id): array
+    {
+        return $this->t->pedir('POST', 'mensagens/lotes/'.rawurlencode($id).'/cancelar');
     }
 
     /**
