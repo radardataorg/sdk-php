@@ -10,12 +10,28 @@ use RadarData\Transporte;
  * E ASSINCRONO: criar devolve o id e o resultado chega por webhook. Consultar
  * em laco funciona, mas o webhook e o caminho previsto; veja
  * `RadarData\Webhooks\Assinatura` para conferir que o aviso e nosso.
+ *
+ * COBRANCA (o contrato nao mudou, so o significado de `preco`): a analise
+ * nao tem preco fixo. Ela cobra a soma das consultas que usou, cada uma pelo
+ * preco que a sua conta paga nela avulsa, mais R$ 0,05 de taxa de uso.
+ * Consulta reaproveitada, sem consultar de novo, nao entra na conta. Ao criar,
+ * reserva o teto (todas as consultas que o produto pode fazer mais a taxa);
+ * ao fechar, cobra so o que usou e devolve o resto ao saldo, num lancamento
+ * de origem `ACERTO` no extrato. O campo `preco`, inteiro em centavos, e o
+ * valor reservado enquanto a analise esta aberta e o valor final depois de
+ * decidida, expirada ou com erro. Analise que fecha sem entregar nenhuma
+ * consulta devolve tudo, taxa inclusive.
  */
 class Analises
 {
     public function __construct(private readonly Transporte $t) {}
 
-    /** @return array<int, array<string, mixed>> Produtos liberados para esta conta. */
+    /**
+     * @return array<int, array<string, mixed>> Produtos liberados para esta conta.
+     *                                          O `preco` de cada um e o teto, em centavos: o que a
+     *                                          analise reserva ao ser criada. A cobranca final e a
+     *                                          soma do que ela usar, mais a taxa de uso.
+     */
     public function produtos(): array
     {
         return $this->t->pedir('GET', 'analises/produtos');
@@ -40,7 +56,10 @@ class Analises
         );
     }
 
-    /** @return array<string, mixed> */
+    /**
+     * @return array<string, mixed> A analise. `preco` (centavos) e o reservado enquanto ela
+     *                              esta aberta e o valor final depois que fecha.
+     */
     public function mostrar(string $id): array
     {
         return $this->t->pedir('GET', 'analises/'.rawurlencode($id));

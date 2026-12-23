@@ -100,7 +100,7 @@ $definicao = [
     'saidas' => [['chave' => 'nacional', 'de' => 'nacional']],
 ];
 
-// Quanto cada analise vai custar, sem gravar nada.
+// O teto de cada analise (todas as consultas do fluxo), sem gravar nada.
 echo $radar->fluxos()->validar($definicao)['preco'];
 
 $radar->fluxos()->publicar('laudo', 'Laudo', 'VEICULO', $definicao);
@@ -112,8 +112,10 @@ $radar->analises()->criar('laudo', ['placa' => 'ABC1D23']);
 Duas coisas que valem saber antes:
 
 - **O preco nao vai no pedido.** Ele e calculado pelas bases que o fluxo
-  consulta, com a tabela da sua conta, e cobra o caminho mais caro. Chame
-  `validar()` antes de publicar para ver o numero.
+  consulta, com a tabela da sua conta. `validar()` mostra o teto, a soma de
+  todas as consultas mais R$ 0,05 de taxa de uso (a taxa vem tambem em
+  `taxa_motor`); cada analise cobra so as que usou, mais a taxa (veja
+  [Quanto a análise custa](#quanto-a-análise-custa)).
 - **Escopo `fluxos`, separado de `analises`.** Publicar fluxo escolhe o que e
   consultado e que regra reprova alguem. Use um token de provisionamento aqui,
   e deixe o token do dia a dia so com `analises`.
@@ -243,6 +245,29 @@ $analise = $radar->analises()->criar(
 );
 $estado = $radar->analises()->mostrar($analise['id']);
 ```
+
+### Quanto a análise custa
+
+A análise não tem preço fixo. Ela cobra a soma das consultas que usou, cada uma
+pelo preço que a sua conta paga nela avulsa, mais R$ 0,05 de taxa de uso.
+Consulta reaproveitada, sem consultar de novo, não entra na conta. Mudou o
+preço de uma consulta na sua conta, a próxima análise já sai pelo valor novo.
+
+- **Ao criar**, a análise reserva o teto: todas as consultas que o produto pode
+  fazer, mais a taxa. É o `preco` de cada item em `analises()->produtos()`.
+- **Ao fechar** (decidida, expirada ou com erro), cobra só o que usou e devolve
+  o resto ao saldo. No extrato a devolução é um lançamento de origem `ACERTO`
+  ("Devolução da reserva da análise #..."). Se fechar sem entregar nenhuma
+  consulta, devolve tudo, taxa inclusive.
+
+```php
+$estado = $radar->analises()->mostrar($id);
+$estado['preco'];   // centavos: o reservado enquanto aberta, o valor final depois que fecha
+```
+
+A verificação de identidade que a análise abre tem cobrança própria e não entra
+no `preco` da análise. O contrato não mudou (o campo continua `preco`, inteiro
+em centavos): mudou o que ele significa.
 
 ### Documentos
 
