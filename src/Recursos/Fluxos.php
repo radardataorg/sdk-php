@@ -15,7 +15,10 @@ use RadarData\Transporte;
  * O PRECO nao vai no pedido. Ele e calculado a partir das bases que o
  * fluxo consulta, com a tabela de preco da sua conta, e devolvido tanto
  * em `validar()` quanto em `publicar()`. Chame `validar()` antes de
- * publicar quando quiser ver o numero sem mexer em nada.
+ * publicar quando quiser ver o numero sem mexer em nada. O numero e o
+ * teto, com todas as consultas do fluxo: cada analise cobra so as
+ * consultas que usou, mais R$ 0,05 de taxa de uso (o `preco` de
+ * `publicar()` e `mostrar()` ja inclui a taxa; o de `validar()` nao).
  *
  * O escopo e separado de `analises` de proposito: um token que so roda
  * analise no dia a dia nao consegue reescrever o pipeline que decide
@@ -38,7 +41,8 @@ class Fluxos
     }
 
     /**
-     * Confere a definicao e devolve o preco, sem gravar nada.
+     * Confere a definicao e devolve o preco, sem gravar nada. `preco` e a
+     * soma de todas as consultas do fluxo, o teto, sem a taxa de uso do Motor.
      *
      * @param  array<string, mixed>  $definicao
      * @return array{valida: bool, preco: int, preco_por_consulta: array<string, int>, preco_incerto: bool}
