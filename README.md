@@ -113,8 +113,9 @@ Duas coisas que valem saber antes:
 
 - **O preco nao vai no pedido.** Ele e calculado pelas bases que o fluxo
   consulta, com a tabela da sua conta. `validar()` mostra o teto, a soma de
-  todas as consultas; cada analise cobra so as que usou, mais R$ 0,05 de taxa
-  de uso (veja [Quanto a análise custa](#quanto-a-análise-custa)).
+  todas as consultas mais R$ 0,05 de taxa de uso (a taxa vem tambem em
+  `taxa_motor`); cada analise cobra so as que usou, mais a taxa (veja
+  [Quanto a análise custa](#quanto-a-análise-custa)).
 - **Escopo `fluxos`, separado de `analises`.** Publicar fluxo escolhe o que e
   consultado e que regra reprova alguem. Use um token de provisionamento aqui,
   e deixe o token do dia a dia so com `analises`.

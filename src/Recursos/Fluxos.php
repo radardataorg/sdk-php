@@ -41,11 +41,12 @@ class Fluxos
     }
 
     /**
-     * Confere a definicao e devolve o preco, sem gravar nada. `preco` e a
-     * soma de todas as consultas do fluxo, o teto, sem a taxa de uso do Motor.
+     * Confere a definicao e devolve o preco, sem gravar nada. `preco` e o
+     * teto da analise: a soma de todas as consultas do fluxo mais a taxa de uso
+     * do Motor, que vem tambem separada em `taxa_motor`.
      *
      * @param  array<string, mixed>  $definicao
-     * @return array{valida: bool, preco: int, preco_por_consulta: array<string, int>, preco_incerto: bool}
+     * @return array{valida: bool, preco: int, taxa_motor: int, preco_por_consulta: array<string, int>, preco_incerto: bool}
      */
     public function validar(array $definicao, ?string $alvo = null): array
     {
