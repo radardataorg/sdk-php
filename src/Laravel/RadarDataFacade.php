@@ -10,6 +10,7 @@ use RadarData\Recursos\Consultas;
 use RadarData\Recursos\Documentos;
 use RadarData\Recursos\Eventos;
 use RadarData\Recursos\Fluxos;
+use RadarData\Recursos\Links;
 use RadarData\Recursos\Mensagens;
 use RadarData\Recursos\MonitoramentosJudiciais;
 use RadarData\Recursos\Operacoes;
@@ -24,6 +25,7 @@ use RadarData\Recursos\Webhooks;
  * @method static Documentos documentos()
  * @method static Eventos eventos()
  * @method static Fluxos fluxos()
+ * @method static Links links()
  * @method static Mensagens mensagens()
  * @method static MonitoramentosJudiciais monitoramentosJudiciais()
  * @method static Operacoes operacoes()
