@@ -10,6 +10,7 @@ use RadarData\Recursos\Consultas;
 use RadarData\Recursos\Documentos;
 use RadarData\Recursos\Eventos;
 use RadarData\Recursos\Fluxos;
+use RadarData\Recursos\Links;
 use RadarData\Recursos\Mensagens;
 use RadarData\Recursos\MonitoramentosJudiciais;
 use RadarData\Recursos\Operacoes;
@@ -103,6 +104,12 @@ class RadarData
     public function mensagens(): Mensagens
     {
         return new Mensagens($this->transporte);
+    }
+
+    /** Link curto avulso no encurt.cc, cobrado por link. Escopo `mensagens` e o servico de links curtos liberado na conta. */
+    public function links(): Links
+    {
+        return new Links($this->transporte);
     }
 
     /** CEP gratuito. Não precisa de token nem gasta saldo. */
